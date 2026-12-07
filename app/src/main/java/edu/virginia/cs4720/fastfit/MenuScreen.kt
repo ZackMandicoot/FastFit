@@ -1,5 +1,9 @@
 package edu.virginia.cs4720.fastfit
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -106,8 +110,8 @@ val defaultMenuItems = listOf(
 
 @Composable
 fun MenuScreen(
-    restaurantName: String = "Default Restaurant",
-    restaurantId: String = "default_1",
+    restaurantName: String = "Chick-fil-A",
+    restaurantId: String = "chickfila",
     onBackClick: () -> Unit = {},
     onAddToLogClick: (MenuItem) -> Unit = {}
 ) {
@@ -128,7 +132,7 @@ fun MenuScreen(
     DisposableEffect(restaurantId) {
         val listener = db.collection("restaurants")
             .document(restaurantId)
-            .collection("menuItems")
+            .collection("menuitems")
             .addSnapshotListener { snapshot, error ->
 
                 if (error != null) {
@@ -311,6 +315,22 @@ private fun MenuItemCard(
     item: MenuItem,
     onAddToLogClick: () -> Unit
 ) {
+    val context = LocalContext.current
+
+    val imageName = if (item.id.firstOrNull()?.isDigit() == true) {
+        "meal_${item.id}"
+    } else {
+        item.id
+    }
+
+    val imageRes = remember(imageName, context) {
+        context.resources.getIdentifier(
+            imageName,
+            "drawable",
+            context.packageName
+        )
+    }
+
     val progressFraction = (item.calories.toFloat() / item.goalCalories.coerceAtLeast(1).toFloat())
         .coerceIn(0f, 1f)
 
@@ -330,7 +350,7 @@ private fun MenuItemCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                // Placeholder meal thumbnail — swap with Image(...) when item photos are ready
+
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -338,12 +358,21 @@ private fun MenuItemCard(
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xFFEAF0E6))
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Restaurant,
-                        contentDescription = item.name,
-                        tint = MenuGreen,
-                        modifier = Modifier.size(34.dp)
-                    )
+                    if (imageRes != 0) {
+                        Image(
+                            painter = painterResource(id = imageRes),
+                            contentDescription = item.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Restaurant,
+                            contentDescription = item.name,
+                            tint = MenuGreen,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(12.dp))

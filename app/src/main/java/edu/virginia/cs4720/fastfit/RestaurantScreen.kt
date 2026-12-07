@@ -1,5 +1,11 @@
 package edu.virginia.cs4720.fastfit
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,6 +58,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.TextButton
+import com.google.firebase.firestore.FirebaseFirestore
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.CircularProgressIndicator
+import coil.compose.SubcomposeAsyncImage
 
 // UVA-inspired palette matching the mockup
 private val FastFitNavy = Color(0xFF13294B)
@@ -63,7 +73,8 @@ data class RestaurantItem(
     val id: String,
     val name: String,
     val badgeText: String,
-    val badgeColor: Color
+    val badgeColor: Color,
+    val imageUrl: String = ""
 )
 
 // Default placeholder data — add the rest of your restaurants here once collected
@@ -85,14 +96,56 @@ fun RestaurantScreen(
     onHomeClick: () -> Unit = {},
     onFoodLogClick: () -> Unit = {}
 ) {
+    val db = remember { FirebaseFirestore.getInstance() }
+
+    var firebaseRestaurants by remember {
+        mutableStateOf(emptyList<RestaurantItem>())
+    }
+
+    var isLoading by remember { mutableStateOf(true) }
+    var errorMessage by remember { mutableStateOf("") }
+
+    DisposableEffect(Unit) {
+        val listener = db.collection("restaurants")
+            .addSnapshotListener { snapshot, error ->
+
+                if (error != null) {
+                    errorMessage = "Unable to load restaurants: ${error.message}"
+                    isLoading = false
+                } else {
+                    firebaseRestaurants = snapshot?.documents?.map { document ->
+
+                        val name = document.getString("name")
+                            ?: document.id
+
+                        RestaurantItem(
+                            id = document.id,
+                            name = name,
+                            badgeText = name.take(2).uppercase(),
+                            badgeColor = FastFitOrange,
+                            imageUrl = document.getString("imageUrl") ?: ""
+                        )
+                    } ?: emptyList()
+
+                    errorMessage = ""
+                    isLoading = false
+                }
+            }
+
+        onDispose {
+            listener.remove()
+        }
+    }
+
     var searchQuery by remember { mutableStateOf("") }
 
-    val filteredRestaurants = remember(searchQuery, restaurants) {
+    val filteredRestaurants = remember(searchQuery, firebaseRestaurants) {
         if (searchQuery.isBlank()) {
-            restaurants
+            firebaseRestaurants
         } else {
-            restaurants.filter {
-                it.name.replace("\n", " ").contains(searchQuery.trim(), ignoreCase = true)
+            firebaseRestaurants.filter {
+                it.name.replace("\n", " ")
+                    .contains(searchQuery.trim(), ignoreCase = true)
             }
         }
     }
@@ -149,6 +202,14 @@ fun RestaurantScreen(
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
+
+                if (isLoading) {
+                    CircularProgressIndicator()
+                }
+
+                if (errorMessage.isNotEmpty()) {
+                    Text(errorMessage, color = Color.Red)
+                }
 
                 // 3-Column Restaurant Grid
                 LazyVerticalGrid(
@@ -226,6 +287,14 @@ private fun RestaurantCard(
     restaurant: RestaurantItem,
     onClick: () -> Unit
 ) {
+    val logoRes = when (restaurant.id) {
+        "chickfila" -> R.drawable.chickfila
+        "chipotle" -> R.drawable.chipotle
+        "subway" -> R.drawable.subway
+        "taco_bell" -> R.drawable.taco_bell
+        "wendys" -> R.drawable.wendys
+        else -> null
+    }
     Card(
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -253,23 +322,21 @@ private fun RestaurantCard(
                 maxLines = 2
             )
 
-            // Placeholder emblem — swap with Image(painterResource(...)) when logos are added
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(restaurant.badgeColor)
-            ) {
+            if (logoRes != null) {
+                Image(
+                    painter = painterResource(id = logoRes),
+                    contentDescription = restaurant.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(72.dp)
+                )
+            } else {
                 Text(
                     text = restaurant.badgeText,
-                    color = Color.White,
+                    color = FastFitOrange,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp
                 )
             }
-
-            Spacer(modifier = Modifier.height(4.dp))
         }
     }
 }
