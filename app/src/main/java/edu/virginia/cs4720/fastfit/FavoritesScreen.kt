@@ -1,5 +1,9 @@
 package edu.virginia.cs4720.fastfit
 
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.remember
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -63,18 +67,22 @@ data class FavoriteMeal(
     val calories: Int,
     val proteinGrams: Int,
     val carbsGrams: Int,
-    val fatGrams: Int
+    val fatGrams: Int,
+    val mealId: String = ""
 )
 
-fun MenuItem.toFavoriteMeal(restaurantName: String = "Default Restaurant"): FavoriteMeal =
+fun MenuItem.toFavoriteMeal(
+    restaurantName: String = "Default Restaurant"
+): FavoriteMeal =
     FavoriteMeal(
-        id = "${id}_${System.nanoTime()}",
+        id = "${restaurantId}_${id}",
         restaurantName = restaurantName.replace("\n", " "),
         mealName = name,
         calories = calories,
         proteinGrams = proteinGrams,
         carbsGrams = carbsGrams,
-        fatGrams = fatGrams
+        fatGrams = fatGrams,
+        mealId = id
     )
 
 val defaultFavoriteMeals = listOf(
@@ -107,7 +115,8 @@ fun loadUserFavorites(context: Context, userId: String?): List<FavoriteMeal> {
                 calories = obj.getInt("calories"),
                 proteinGrams = obj.getInt("proteinGrams"),
                 carbsGrams = obj.getInt("carbsGrams"),
-                fatGrams = obj.getInt("fatGrams")
+                fatGrams = obj.getInt("fatGrams"),
+                mealId = obj.optString("mealId", "")
             )
         }
     } catch (e: Exception) {
@@ -121,6 +130,7 @@ fun saveUserFavorites(context: Context, userId: String?, meals: List<FavoriteMea
     meals.forEach { meal ->
         val obj = JSONObject().apply {
             put("id", meal.id)
+            put("mealId", meal.mealId)
             put("restaurantName", meal.restaurantName)
             put("mealName", meal.mealName)
             put("calories", meal.calories)
@@ -371,6 +381,22 @@ private fun FavoriteMealCard(
     onHeartClick: () -> Unit,
     onMapClick: () -> Unit
 ) {
+    val context = LocalContext.current
+
+    val imageName = if (meal.mealId.firstOrNull()?.isDigit() == true) {
+        "meal_${meal.mealId}"
+    } else {
+        meal.mealId
+    }
+
+    val imageRes = remember(imageName, context) {
+        context.resources.getIdentifier(
+            imageName,
+            "drawable",
+            context.packageName
+        )
+    }
+
     Card(
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -391,12 +417,21 @@ private fun FavoriteMealCard(
                     .clip(RoundedCornerShape(8.dp))
                     .background(Color(0xFFEAF0E6))
             ) {
-                Icon(
-                    imageVector = Icons.Default.Restaurant,
-                    contentDescription = meal.mealName,
-                    tint = Color(0xFF3E7B48),
-                    modifier = Modifier.size(34.dp)
-                )
+                if (imageRes != 0) {
+                    Image(
+                        painter = painterResource(id = imageRes),
+                        contentDescription = meal.mealName,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Restaurant,
+                        contentDescription = meal.mealName,
+                        tint = Color(0xFF3E7B48),
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(12.dp))

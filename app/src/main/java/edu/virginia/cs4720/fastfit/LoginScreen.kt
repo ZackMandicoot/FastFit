@@ -49,8 +49,15 @@ fun LoginScreen() {
         var showFavorites by remember { mutableStateOf(false) }
         val favoriteMeals = remember(currentUserId) {
             mutableStateListOf<FavoriteMeal>().apply {
-                addAll(loadUserFavorites(context, currentUserId))
+                addAll(
+                    loadUserFavorites(context, currentUserId)
+                        .distinctBy { it.id }
+                )
             }
+        }
+
+        LaunchedEffect(currentUserId) {
+            saveUserFavorites(context, currentUserId, favoriteMeals)
         }
 
         val logout: () -> Unit = {
@@ -103,8 +110,12 @@ fun LoginScreen() {
                     restaurantId = currentRestaurant.id,
                     onBackClick = { selectedRestaurant = null },
                     onAddToLogClick = { item ->
-                        favoriteMeals.add(item.toFavoriteMeal(currentRestaurant.name))
-                        saveUserFavorites(context, currentUserId, favoriteMeals)
+                        val newFavorite = item.toFavoriteMeal(currentRestaurant.name)
+
+                        if (favoriteMeals.none { it.id == newFavorite.id }) {
+                            favoriteMeals.add(newFavorite)
+                            saveUserFavorites(context, currentUserId, favoriteMeals)
+                        }
                     }
                 )
             }
