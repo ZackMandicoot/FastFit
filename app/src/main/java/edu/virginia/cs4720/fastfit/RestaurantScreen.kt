@@ -1,5 +1,25 @@
 package edu.virginia.cs4720.fastfit
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import android.media.MediaRecorder
+import android.media.MediaPlayer
+import android.os.Build
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.view.LifecycleCameraController
+import androidx.camera.view.CameraController
+import androidx.camera.view.PreviewView
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.core.content.ContextCompat
+import java.io.File
+import coil.compose.AsyncImage
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -536,6 +556,155 @@ private fun ReviewDialog(
         }
     }
 
+    val context = LocalContext.current
+
+    var showCamera by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    var photoPath by rememberSaveable {
+        mutableStateOf("")
+    }
+
+    var audioPath by rememberSaveable {
+        mutableStateOf("")
+    }
+
+    var recorder by remember {
+        mutableStateOf<MediaRecorder?>(null)
+    }
+
+    var player by remember {
+        mutableStateOf<MediaPlayer?>(null)
+    }
+
+    var isRecording by remember {
+        mutableStateOf(false)
+    }
+
+    var isPlaying by remember {
+        mutableStateOf(false)
+    }
+
+    fun startRecording() {
+        if (isRecording || isPlaying) return
+
+        val file = File(
+            context.cacheDir,
+            "review_${System.currentTimeMillis()}.m4a"
+        )
+
+        var newRecorder: MediaRecorder? = null
+
+        try {
+            newRecorder = if (Build.VERSION.SDK_INT >= 31) {
+                MediaRecorder(context)
+            } else {
+                MediaRecorder()
+            }
+
+            newRecorder.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setOutputFile(file.absolutePath)
+                prepare()
+                start()
+            }
+
+            if (audioPath.isNotEmpty()) {
+                File(audioPath).delete()
+            }
+
+            recorder = newRecorder
+            audioPath = file.absolutePath
+            isRecording = true
+            errorMessage = ""
+
+        } catch (e: Exception) {
+            newRecorder?.release()
+            file.delete()
+            errorMessage = "Unable to start recording."
+        }
+    }
+
+    fun stopRecording() {
+        try {
+            recorder?.stop()
+        } catch (e: Exception) {
+            File(audioPath).delete()
+            audioPath = ""
+            errorMessage = "Recording was too short or failed."
+        } finally {
+            recorder?.release()
+            recorder = null
+            isRecording = false
+        }
+    }
+
+    val microphonePermissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) {
+                startRecording()
+            } else {
+                errorMessage = "Microphone permission denied."
+            }
+        }
+
+    val cameraPermissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) {
+                showCamera = true
+            } else {
+                errorMessage = "Camera permission denied."
+            }
+        }
+
+    if (showCamera) {
+        ReviewCamera(
+            onPhotoTaken = { path ->
+                photoPath = path
+                showCamera = false
+            },
+            onDismiss = {
+                showCamera = false
+            }
+        )
+    }
+
+    val audioLifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(audioLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                if (isRecording) {
+                    stopRecording()
+                }
+
+                player?.release()
+                player = null
+                isPlaying = false
+            }
+        }
+
+        audioLifecycleOwner.lifecycle.addObserver(observer)
+
+        onDispose {
+            audioLifecycleOwner.lifecycle.removeObserver(observer)
+
+            if (isRecording) {
+                stopRecording()
+            }
+
+            player?.release()
+            player = null
+        }
+    }
+
     AlertDialog(
         onDismissRequest = {
             if (!isSubmitting) onDismiss()
@@ -610,6 +779,116 @@ private fun ReviewDialog(
                     enabled = !isSubmitting
                 )
 
+                TextButton(
+                    enabled = !isSubmitting && !isRecording && !isPlaying,
+                    onClick = {
+                        if (
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                        ) {
+                            showCamera = true
+                        } else {
+                            cameraPermissionLauncher.launch(
+                                Manifest.permission.CAMERA
+                            )
+                        }
+                    }
+                ) {
+                    Text("TAKE PHOTO")
+                }
+
+                if (photoPath.isNotEmpty()) {
+                    AsyncImage(
+                        model = File(photoPath),
+                        contentDescription = "Review photo",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(100.dp)
+                    )
+                }
+
+                TextButton(
+                    enabled = !isSubmitting && !isPlaying,
+                    onClick = {
+                        if (isRecording) {
+                            stopRecording()
+                        } else {
+                            if (
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO
+                                ) == PackageManager.PERMISSION_GRANTED
+                            ) {
+                                startRecording()
+                            } else {
+                                microphonePermissionLauncher.launch(
+                                    Manifest.permission.RECORD_AUDIO
+                                )
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (isRecording)
+                            "STOP RECORDING"
+                        else
+                            "RECORD AUDIO",
+                        color = if (isRecording)
+                            Color.Red
+                        else
+                            FastFitNavy
+                    )
+                }
+
+                if (audioPath.isNotEmpty() && !isRecording) {
+                    Row {
+                        TextButton(
+                            enabled = !isPlaying && !isSubmitting,
+                            onClick = {
+                                try {
+                                    player = MediaPlayer().apply {
+                                        setDataSource(audioPath)
+                                        prepare()
+
+                                        setOnCompletionListener {
+                                            it.release()
+                                            player = null
+                                            isPlaying = false
+                                        }
+
+                                        start()
+                                    }
+
+                                    isPlaying = true
+
+                                } catch (e: Exception) {
+                                    player?.release()
+                                    player = null
+                                    isPlaying = false
+                                    errorMessage = "Unable to play recording."
+                                }
+                            }
+                        ) {
+                            Text(
+                                if (isPlaying) "PLAYING..."
+                                else "PLAY AUDIO"
+                            )
+                        }
+
+                        TextButton(
+                            enabled = !isPlaying && !isSubmitting,
+                            onClick = {
+                                File(audioPath).delete()
+                                audioPath = ""
+                            }
+                        ) {
+                            Text("DELETE")
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
@@ -646,12 +925,13 @@ private fun ReviewDialog(
                 }
             }
         },
+
         confirmButton = {
             TextButton(
                 enabled = selectedRestaurant != null &&
                         rating > 0 &&
                         comment.isNotBlank() &&
-                        !isSubmitting,
+                        !isSubmitting && !isRecording && !isPlaying,
                 onClick = {
                     val userId = FirebaseAuth.getInstance()
                         .currentUser?.uid
@@ -698,6 +978,104 @@ private fun ReviewDialog(
             TextButton(
                 onClick = onDismiss,
                 enabled = !isSubmitting
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun ReviewCamera(
+    onPhotoTaken: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var error by remember { mutableStateOf("") }
+    var capturing by remember { mutableStateOf(false) }
+
+    val controller = remember {
+        LifecycleCameraController(context).apply {
+            setEnabledUseCases(CameraController.IMAGE_CAPTURE)
+        }
+    }
+
+    DisposableEffect(controller, lifecycleOwner) {
+        controller.bindToLifecycle(lifecycleOwner)
+
+        onDispose {
+            controller.unbind()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!capturing) onDismiss()
+        },
+        title = { Text("Take a Photo") },
+        text = {
+            Column {
+                AndroidView(
+                    factory = {
+                        PreviewView(it).apply {
+                            implementationMode =
+                                PreviewView.ImplementationMode.COMPATIBLE
+                            this.controller = controller
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(300.dp)
+                )
+
+                if (error.isNotEmpty()) {
+                    Text(error, color = Color.Red)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !capturing,
+                onClick = {
+                    capturing = true
+
+                    val file = File(
+                        context.cacheDir,
+                        "review_${System.currentTimeMillis()}.jpg"
+                    )
+
+                    controller.takePicture(
+                        ImageCapture.OutputFileOptions
+                            .Builder(file)
+                            .build(),
+                        ContextCompat.getMainExecutor(context),
+                        object : ImageCapture.OnImageSavedCallback {
+                            override fun onImageSaved(
+                                output: ImageCapture.OutputFileResults
+                            ) {
+                                onPhotoTaken(file.absolutePath)
+                            }
+
+                            override fun onError(
+                                exception: ImageCaptureException
+                            ) {
+                                capturing = false
+                                error = "Unable to take photo."
+                                file.delete()
+                            }
+                        }
+                    )
+                }
+            ) {
+                Text(if (capturing) "Capturing..." else "Capture")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !capturing
             ) {
                 Text("Cancel")
             }
