@@ -108,6 +108,7 @@ fun LoginScreen() {
                 MenuScreen(
                     restaurantName = currentRestaurant.name,
                     restaurantId = currentRestaurant.id,
+                    addedMealIds = favoriteMeals.map { it.id }.toSet(),
                     onBackClick = { selectedRestaurant = null },
                     onAddToLogClick = { item ->
                         val newFavorite = item.toFavoriteMeal(currentRestaurant.name)

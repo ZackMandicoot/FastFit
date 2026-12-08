@@ -113,7 +113,8 @@ fun MenuScreen(
     restaurantName: String = "Chick-fil-A",
     restaurantId: String = "chickfila",
     onBackClick: () -> Unit = {},
-    onAddToLogClick: (MenuItem) -> Unit = {}
+    onAddToLogClick: (MenuItem) -> Unit = {},
+    addedMealIds: Set<String> = emptySet()
 ) {
     val db = remember { FirebaseFirestore.getInstance() }
 
@@ -205,6 +206,7 @@ fun MenuScreen(
         selectedFilter = selectedFilter,
         onSelectFilter = { selectedFilter = it },
         items = displayedItems,
+        addedMealIds = addedMealIds,
         onBackClick = onBackClick,
         onAddToLogClick = onAddToLogClick
     )
@@ -216,6 +218,7 @@ private fun ScaffoldLayout(
     selectedFilter: MenuFilter,
     onSelectFilter: (MenuFilter) -> Unit,
     items: List<MenuItem>,
+    addedMealIds: Set<String>,
     onBackClick: () -> Unit,
     onAddToLogClick: (MenuItem) -> Unit
 ) {
@@ -303,6 +306,7 @@ private fun ScaffoldLayout(
             items(items, key = { it.id }) { item ->
                 MenuItemCard(
                     item = item,
+                    isAdded = "${item.restaurantId}_${item.id}" in addedMealIds,
                     onAddToLogClick = { onAddToLogClick(item) }
                 )
             }
@@ -313,6 +317,7 @@ private fun ScaffoldLayout(
 @Composable
 private fun MenuItemCard(
     item: MenuItem,
+    isAdded: Boolean = false,
     onAddToLogClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -413,12 +418,20 @@ private fun MenuItemCard(
 
                 Button(
                     onClick = onAddToLogClick,
+                    enabled = !isAdded,
                     shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MenuNavy),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MenuNavy,
+                        disabledContainerColor = Color.Gray,
+                        disabledContentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(
+                        horizontal = 10.dp,
+                        vertical = 8.dp
+                    )
                 ) {
                     Text(
-                        text = "ADD TO LOG",
+                        text = if (isAdded) "ADDED" else "ADD TO LOG",
                         color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
