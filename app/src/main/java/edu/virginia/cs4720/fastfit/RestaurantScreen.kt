@@ -1,5 +1,9 @@
 package edu.virginia.cs4720.fastfit
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import com.google.firebase.firestore.Query
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -167,7 +171,7 @@ fun RestaurantScreen(
 
     if (showReviewDialog) {
         ReviewDialog(
-            restaurants = restaurants,
+            restaurants = filteredRestaurants,
             onDismiss = { showReviewDialog = false }
         )
     }
@@ -491,8 +495,45 @@ private fun ReviewDialog(
         mutableStateOf("")
     }
 
+    var reviews by remember(selectedId) {
+        mutableStateOf<List<String>>(emptyList())
+    }
+
+    var reviewLoadError by remember(selectedId) {
+        mutableStateOf("")
+    }
+
     val selectedRestaurant = restaurants.find {
         it.id == selectedId
+    }
+
+    DisposableEffect(selectedId) {
+        val listener = if (selectedId.isNotBlank()) {
+            FirebaseFirestore.getInstance()
+                .collection("restaurants")
+                .document(selectedId)
+                .collection("reviews")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        reviewLoadError = "Unable to load reviews."
+                    } else {
+                        reviewLoadError = ""
+                        reviews = snapshot?.documents?.map { doc ->
+                            val stars = doc.getLong("rating") ?: 0
+                            val text = doc.getString("comment") ?: ""
+
+                            "$stars/5 ★ — $text"
+                        } ?: emptyList()
+                    }
+                }
+        } else {
+            null
+        }
+
+        onDispose {
+            listener?.remove()
+        }
     }
 
     AlertDialog(
@@ -568,6 +609,34 @@ private fun ReviewDialog(
                     minLines = 3,
                     enabled = !isSubmitting
                 )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "Community Reviews",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+
+                if (reviewLoadError.isNotEmpty()) {
+                    Text(reviewLoadError, color = Color.Red)
+                } else if (reviews.isEmpty()) {
+                    Text("No reviews available.")
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(100.dp)
+                    ) {
+                        items(reviews) { review ->
+                            Text(
+                                text = review,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
 
                 if (errorMessage.isNotEmpty()) {
                     Text(
