@@ -1,5 +1,16 @@
 package edu.virginia.cs4720.fastfit
 
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
@@ -139,6 +150,10 @@ fun RestaurantScreen(
 
     var searchQuery by remember { mutableStateOf("") }
 
+    var showReviewDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
     val filteredRestaurants = remember(searchQuery, firebaseRestaurants) {
         if (searchQuery.isBlank()) {
             firebaseRestaurants
@@ -148,6 +163,13 @@ fun RestaurantScreen(
                     .contains(searchQuery.trim(), ignoreCase = true)
             }
         }
+    }
+
+    if (showReviewDialog) {
+        ReviewDialog(
+            restaurants = restaurants,
+            onDismiss = { showReviewDialog = false }
+        )
     }
 
     Scaffold(
@@ -230,7 +252,7 @@ fun RestaurantScreen(
 
             // Bottom-right Review Action Button matching mockup
             ReviewFloatingButton(
-                onClick = onReviewClick,
+                onClick = { showReviewDialog = true },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 14.dp, bottom = 10.dp)
@@ -438,6 +460,180 @@ private fun RestaurantBottomBar(
             }
         }
     }
+}
+
+@Composable
+private fun ReviewDialog(
+    restaurants: List<RestaurantItem>,
+    onDismiss: () -> Unit
+) {
+    var selectedId by rememberSaveable {
+        mutableStateOf("")
+    }
+
+    var comment by rememberSaveable {
+        mutableStateOf("")
+    }
+
+    var rating by rememberSaveable {
+        mutableStateOf(0)
+    }
+
+    var expanded by remember {
+        mutableStateOf(false)
+    }
+
+    var isSubmitting by remember {
+        mutableStateOf(false)
+    }
+
+    var errorMessage by remember {
+        mutableStateOf("")
+    }
+
+    val selectedRestaurant = restaurants.find {
+        it.id == selectedId
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!isSubmitting) onDismiss()
+        },
+        title = {
+            Text("Write a Review")
+        },
+        text = {
+            Column {
+                Box {
+                    TextButton(
+                        onClick = { expanded = true },
+                        enabled = !isSubmitting
+                    ) {
+                        Text(
+                            selectedRestaurant?.name
+                                ?.replace("\n", " ")
+                                ?: "Select Restaurant"
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = {
+                            expanded = false
+                        }
+                    ) {
+                        restaurants.forEach { restaurant ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        restaurant.name
+                                            .replace("\n", " ")
+                                    )
+                                },
+                                onClick = {
+                                    selectedId = restaurant.id
+                                    expanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Text("Rating")
+
+                Row {
+                    (1..5).forEach { star ->
+                        Text(
+                            text = if (star <= rating) "★" else "☆",
+                            fontSize = 30.sp,
+                            color = FastFitOrange,
+                            modifier = Modifier
+                                .clickable(enabled = !isSubmitting) {
+                                    rating = star
+                                }
+                                .padding(4.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = comment,
+                    onValueChange = {
+                        if (it.length <= 2000) comment = it
+                    },
+                    label = { Text("Write your review") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    enabled = !isSubmitting
+                )
+
+                if (errorMessage.isNotEmpty()) {
+                    Text(
+                        text = errorMessage,
+                        color = Color.Red
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = selectedRestaurant != null &&
+                        rating > 0 &&
+                        comment.isNotBlank() &&
+                        !isSubmitting,
+                onClick = {
+                    val userId = FirebaseAuth.getInstance()
+                        .currentUser?.uid
+
+                    if (userId == null) {
+                        errorMessage = "Please log in."
+                    } else {
+                        isSubmitting = true
+                        errorMessage = ""
+
+                        val review = hashMapOf(
+                            "userId" to userId,
+                            "rating" to rating,
+                            "comment" to comment.trim(),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "photoUrl" to "",
+                            "audioUrl" to ""
+                        )
+
+                        FirebaseFirestore.getInstance()
+                            .collection("restaurants")
+                            .document(selectedId)
+                            .collection("reviews")
+                            .add(review)
+                            .addOnSuccessListener {
+                                isSubmitting = false
+                                onDismiss()
+                            }
+                            .addOnFailureListener {
+                                isSubmitting = false
+                                errorMessage =
+                                    it.message ?: "Unable to submit review."
+                            }
+                    }
+                }
+            ) {
+                Text(
+                    if (isSubmitting) "Submitting..."
+                    else "Submit"
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isSubmitting
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Preview(showBackground = true, showSystemUi = true)
