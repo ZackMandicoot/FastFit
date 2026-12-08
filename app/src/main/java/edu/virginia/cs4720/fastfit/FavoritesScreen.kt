@@ -1,12 +1,10 @@
 package edu.virginia.cs4720.fastfit
 
-import androidx.compose.foundation.Image
-import androidx.compose.runtime.remember
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.layout.ContentScale
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +30,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -40,20 +39,32 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.content.Context
+import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONArray
 import org.json.JSONObject
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
 
 private val FavNavy = Color(0xFF13294B)
 private val FavOrange = Color(0xFFE57200)
@@ -156,6 +167,7 @@ fun FavoritesScreen(
     onFoodLogClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    var mapMeal by remember { mutableStateOf<FavoriteMeal?>(null) }
 
     Column(
         modifier = Modifier
@@ -212,14 +224,7 @@ fun FavoritesScreen(
                     FavoriteMealCard(
                         meal = meal,
                         onHeartClick = { onRemoveFavorite(meal) },
-                        onMapClick = {
-                            val query = Uri.encode("${meal.restaurantName} near me")
-                            val mapIntent = Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("geo:0,0?q=$query")
-                            )
-                            runCatching { context.startActivity(mapIntent) }
-                        }
+                        onMapClick = { mapMeal = meal }
                     )
                 }
             }
@@ -372,6 +377,116 @@ fun FavoritesScreen(
                 }
             }
         }
+    }
+
+    mapMeal?.let { selected ->
+        val context = LocalContext.current
+        val restaurantName = selected.restaurantName.lowercase()
+        val restaurantPoint = when {
+            "chick-fil-a" in restaurantName || "chick fil a" in restaurantName ->
+                GeoPoint(38.035801, -78.506721)
+            "chipotle" in restaurantName ->
+                GeoPoint(38.034982, -78.500307)
+            "subway" in restaurantName ->
+                GeoPoint(38.035801, -78.506721)
+            "taco bell" in restaurantName ->
+                GeoPoint(38.047298, -78.504578)
+            "wendy" in restaurantName ->
+                GeoPoint(38.033892, -78.4865)
+            else ->
+                GeoPoint(38.0336, -78.484878)
+        }
+
+        AlertDialog(
+            onDismissRequest = { mapMeal = null },
+            shape = RoundedCornerShape(28.dp),
+            title = {
+                Column {
+                    Text(
+                        text = selected.restaurantName,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = FavNavy
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = selected.mealName,
+                        fontSize = 14.sp,
+                        color = Color.DarkGray
+                    )
+                }
+            },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(280.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            Configuration.getInstance().userAgentValue = ctx.packageName
+                            MapView(ctx).apply {
+                                setTileSource(TileSourceFactory.MAPNIK)
+                                setMultiTouchControls(true)
+                                controller.setZoom(15.5)
+                                controller.setCenter(restaurantPoint)
+
+                                val pin = Marker(this).apply {
+                                    position = restaurantPoint
+                                    title = "${selected.restaurantName} (${selected.mealName})"
+                                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                                }
+                                overlays.add(pin)
+                            }
+                        },
+                        update = { mapView ->
+                            mapView.overlays.removeAll { it is Marker }
+                            val updatedPin = Marker(mapView).apply {
+                                position = restaurantPoint
+                                title = "${selected.restaurantName} (${selected.mealName})"
+                                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                            }
+                            mapView.overlays.add(updatedPin)
+                            mapView.controller.setCenter(restaurantPoint)
+                            mapView.invalidate()
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            },
+            confirmButton = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = {
+                            val query = Uri.encode("${selected.restaurantName} Charlottesville VA")
+                            val mapIntent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("geo:0,0?q=$query")
+                            )
+                            runCatching { context.startActivity(mapIntent) }
+                        }
+                    ) {
+                        Text(
+                            text = "Go to Google Maps",
+                            color = FavOrange,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    TextButton(onClick = { mapMeal = null }) {
+                        Text(
+                            text = "Close",
+                            color = FavNavy,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        )
     }
 }
 
