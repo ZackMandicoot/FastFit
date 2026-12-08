@@ -25,6 +25,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.res.stringResource
 
 @Composable
@@ -158,11 +162,21 @@ fun LoginScreen() {
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = "FastFit",
-            fontSize = 40.sp
+            text = "FAST FIT",
+            fontSize = 50.sp,
+            fontWeight = FontWeight.ExtraBold,
+            fontFamily = FontFamily.Serif,
+            letterSpacing = 1.5.sp,
+            color = Color(0xFF1B2B4B) // Navy matching the logo ring
         )
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = "Finding your healthy fast food options.",
+            fontSize = 17.sp,
+            color = Color(0xFF333333)
+        )
 
         OutlinedTextField(
             value = email,
@@ -208,6 +222,10 @@ fun LoginScreen() {
                     }
                 }
             },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFFF37021),
+                contentColor = Color.White
+            ),
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Login")
