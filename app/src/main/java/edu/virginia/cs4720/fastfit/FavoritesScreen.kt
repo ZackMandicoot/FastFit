@@ -1,5 +1,13 @@
 package edu.virginia.cs4720.fastfit
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.core.content.FileProvider
+import java.io.File
+import android.content.ClipData
+import android.widget.Toast
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -260,21 +268,22 @@ fun FavoritesScreen(
 
             Button(
                 onClick = {
-                    val shareText = if (favoriteMeals.isEmpty()) {
-                        "Check out FastFit!"
+                    if (favoriteMeals.isEmpty()) {
+                        Toast.makeText(
+                            context,
+                            "Add some meals first!",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     } else {
-                        "My FastFit Favorites:\n" + favoriteMeals.joinToString("\n") {
-                            "- ${it.mealName} (${it.restaurantName}): ${it.calories} cal, ${it.proteinGrams}g protein, ${it.carbsGrams}g carbs, ${it.fatGrams}g fat"
+                        runCatching {
+                            shareFavoritesImage(context, favoriteMeals)
+                        }.onFailure {
+                            Toast.makeText(
+                                context,
+                                "Unable to share favorites.",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
-                    }
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, shareText)
-                    }
-                    runCatching {
-                        context.startActivity(
-                            Intent.createChooser(shareIntent, "Share FastFit Favorites")
-                        )
                     }
                 },
                 shape = RoundedCornerShape(8.dp),
@@ -607,6 +616,121 @@ private fun FavoriteMealCard(
             }
         }
     }
+}
+
+private fun shareFavoritesImage(
+    context: Context,
+    meals: List<FavoriteMeal>
+) {
+    val width = 1080
+    val height = 220 + maxOf(meals.size, 1) * 220
+
+    val bitmap = Bitmap.createBitmap(
+        width,
+        height,
+        Bitmap.Config.ARGB_8888
+    )
+
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    canvas.drawColor(android.graphics.Color.WHITE)
+
+    paint.color = android.graphics.Color.parseColor("#13294B")
+    canvas.drawRect(0f, 0f, 1080f, 150f, paint)
+
+    paint.color = android.graphics.Color.WHITE
+    paint.textSize = 52f
+    paint.typeface = Typeface.DEFAULT_BOLD
+
+    canvas.drawText("FASTFIT FAVORITES", 40f, 95f, paint)
+
+    var y = 220f
+
+    meals.forEach { meal ->
+        paint.color = android.graphics.Color.parseColor("#13294B")
+        paint.textSize = 34f
+        paint.typeface = Typeface.DEFAULT_BOLD
+
+        canvas.drawText(
+            meal.mealName.take(45),
+            40f,
+            y,
+            paint
+        )
+
+        paint.textSize = 28f
+        paint.typeface = Typeface.DEFAULT
+
+        canvas.drawText(
+            meal.restaurantName,
+            40f,
+            y + 42f,
+            paint
+        )
+
+        paint.color = android.graphics.Color.parseColor("#3E7B48")
+
+        canvas.drawText(
+            "Calories: ${meal.calories} | Protein: ${meal.proteinGrams}g",
+            40f,
+            y + 84f,
+            paint
+        )
+
+        canvas.drawText(
+            "Carbs: ${meal.carbsGrams}g | Fat: ${meal.fatGrams}g",
+            40f,
+            y + 126f,
+            paint
+        )
+
+        paint.color = android.graphics.Color.LTGRAY
+
+        canvas.drawRect(
+            40f,
+            y + 160f,
+            1040f,
+            y + 163f,
+            paint
+        )
+
+        y += 220f
+    }
+
+    val folder = File(context.cacheDir, "shared")
+    folder.mkdirs()
+
+    val file = File(
+        folder,
+        "fastfit_${System.currentTimeMillis()}.png"
+    )
+
+    file.outputStream().use {
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+    }
+
+    bitmap.recycle()
+
+    val uri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        file
+    )
+
+    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "image/png"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri("FastFit Favorites", uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+
+    context.startActivity(
+        Intent.createChooser(
+            shareIntent,
+            "Share FastFit Favorites"
+        )
+    )
 }
 
 @Preview(showBackground = true, showSystemUi = true)

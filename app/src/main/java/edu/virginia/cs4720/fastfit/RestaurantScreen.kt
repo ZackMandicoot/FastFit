@@ -97,6 +97,10 @@ import com.google.firebase.firestore.FirebaseFirestore
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.CircularProgressIndicator
 import coil.compose.SubcomposeAsyncImage
+import com.google.firebase.firestore.Blob
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
 
 // UVA-inspired palette matching the mockup
 private val FastFitNavy = Color(0xFF13294B)
@@ -516,7 +520,7 @@ private fun ReviewDialog(
     }
 
     var reviews by remember(selectedId) {
-        mutableStateOf<List<String>>(emptyList())
+        mutableStateOf<List<CommunityReview>>(emptyList())
     }
 
     var reviewLoadError by remember(selectedId) {
@@ -540,10 +544,13 @@ private fun ReviewDialog(
                     } else {
                         reviewLoadError = ""
                         reviews = snapshot?.documents?.map { doc ->
-                            val stars = doc.getLong("rating") ?: 0
-                            val text = doc.getString("comment") ?: ""
-
-                            "$stars/5 ★ — $text"
+                            CommunityReview(
+                                id = doc.id,
+                                rating = doc.getLong("rating") ?: 0,
+                                comment = doc.getString("comment") ?: "",
+                                photoData = doc.getBlob("photoData")?.toBytes(),
+                                audioData = doc.getBlob("audioData")?.toBytes()
+                            )
                         } ?: emptyList()
                     }
                 }
@@ -905,14 +912,80 @@ private fun ReviewDialog(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(100.dp)
+                            .height(180.dp)
                     ) {
-                        items(reviews) { review ->
-                            Text(
-                                text = review,
-                                fontSize = 13.sp,
-                                modifier = Modifier.padding(vertical = 6.dp)
-                            )
+                        items(reviews, key = { it.id }) { review ->
+                            Column(
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "${review.rating}/5 ★",
+                                    fontWeight = FontWeight.Bold,
+                                    color = FastFitOrange
+                                )
+
+                                Text(
+                                    text = review.comment,
+                                    fontSize = 13.sp
+                                )
+
+                                if (review.photoData != null) {
+                                    AsyncImage(
+                                        model = review.photoData,
+                                        contentDescription = "Review photo",
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(140.dp)
+                                    )
+                                }
+
+                                if (review.audioData != null) {
+                                    TextButton(
+                                        enabled = !isRecording &&
+                                                !isPlaying &&
+                                                !isSubmitting,
+                                        onClick = {
+                                            var newPlayer: MediaPlayer? = null
+                                            var audioFile: File? = null
+
+                                            try {
+                                                val file = File.createTempFile(
+                                                    "community_review_",
+                                                    ".m4a",
+                                                    context.cacheDir
+                                                )
+
+                                                audioFile = file
+                                                file.writeBytes(review.audioData)
+
+                                                newPlayer = MediaPlayer()
+                                                newPlayer.setDataSource(file.absolutePath)
+                                                newPlayer.prepare()
+
+                                                newPlayer.setOnCompletionListener {
+                                                    it.release()
+                                                    player = null
+                                                    isPlaying = false
+                                                    file.delete()
+                                                }
+
+                                                player = newPlayer
+                                                newPlayer.start()
+                                                isPlaying = true
+
+                                            } catch (e: Exception) {
+                                                newPlayer?.release()
+                                                audioFile?.delete()
+                                                player = null
+                                                isPlaying = false
+                                                errorMessage = "Unable to play review audio."
+                                            }
+                                        }
+                                    ) {
+                                        Text("PLAY AUDIO")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -942,7 +1015,7 @@ private fun ReviewDialog(
                         isSubmitting = true
                         errorMessage = ""
 
-                        val review = hashMapOf(
+                        val review = hashMapOf<String, Any>(
                             "userId" to userId,
                             "rating" to rating,
                             "comment" to comment.trim(),
@@ -950,6 +1023,33 @@ private fun ReviewDialog(
                             "photoUrl" to "",
                             "audioUrl" to ""
                         )
+
+                        try {
+                            if (photoPath.isNotEmpty()) {
+                                val photoBytes = compressReviewPhoto(photoPath)
+
+                                require(photoBytes.size <= 250_000) {
+                                    "Photo is too large."
+                                }
+
+                                review["photoData"] = Blob.fromBytes(photoBytes)
+                            }
+
+                            if (audioPath.isNotEmpty()) {
+                                val audioFile = File(audioPath)
+
+                                require(audioFile.length() <= 500_000) {
+                                    "Audio is too long. Record a shorter clip."
+                                }
+
+                                review["audioData"] =
+                                    Blob.fromBytes(audioFile.readBytes())
+                            }
+                        } catch (e: Exception) {
+                            isSubmitting = false
+                            errorMessage = e.message ?: "Unable to attach media."
+                            return@TextButton
+                        }
 
                         FirebaseFirestore.getInstance()
                             .collection("restaurants")
@@ -1082,6 +1182,41 @@ private fun ReviewCamera(
         }
     )
 }
+
+private fun compressReviewPhoto(path: String): ByteArray {
+    val bitmap = BitmapFactory.decodeFile(path)
+        ?: throw IllegalArgumentException("Invalid photo")
+
+    val scale = minOf(
+        1f,
+        480f / maxOf(bitmap.width, bitmap.height)
+    )
+
+    val resized = Bitmap.createScaledBitmap(
+        bitmap,
+        (bitmap.width * scale).toInt().coerceAtLeast(1),
+        (bitmap.height * scale).toInt().coerceAtLeast(1),
+        true
+    )
+
+    val output = ByteArrayOutputStream()
+
+    resized.compress(
+        Bitmap.CompressFormat.JPEG,
+        65,
+        output
+    )
+
+    return output.toByteArray()
+}
+
+data class CommunityReview(
+    val id: String,
+    val rating: Long,
+    val comment: String,
+    val photoData: ByteArray? = null,
+    val audioData: ByteArray? = null
+)
 
 @Preview(showBackground = true, showSystemUi = true)
 @Composable
