@@ -15,7 +15,7 @@ FastFit is an android app that is designed for the city of Charlottesville and i
 ## Pitch — October 27, 2026
 
 Our initial idea was to create a healthy options log for fast foods restaurants specifically in Charlottesville.
-file:///C:/Users/edy7qm/Downloads/PITCH%20(1).pdf
+https://docs.google.com/presentation/d/1OzKPzX2PaWLqHgGycKYdg_WQU2FoHFBx6ahUb1V9UjA/edit?usp=sharing
 
 ## Show & Tell 1 — November 9, 2026 
 
