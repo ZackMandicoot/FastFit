@@ -9,3 +9,4 @@
   * Google sign-in as an additional auth option
 * **AI Note:** Helped with errors.
 Final app for CS4720, all implementation here.
+Code construction assistance.
