@@ -30,6 +30,9 @@ Development focused on implementing the core application
 screens, Firebase integration, authentication, and meal
 tracking functionality.
 
+## Firebase Security Rules
+<img width="1839" height="1010" alt="firestore_security_rules" src="https://github.com/user-attachments/assets/fb500524-fbed-4335-a9f7-9f4b3d59055e" />
+
 ## Final Project — December 8, 2026
 
 FastFit includes the following features:
